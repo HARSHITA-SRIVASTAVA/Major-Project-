@@ -1,23 +1,13 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
+import { C } from "./theme";
+import VoiceRecorder from "./components/VoiceRecorder";
+import SignIn from "./components/SignIn";
 
 // ─── GOOGLE FONTS INJECTION ───────────────────────────────────────────────────
 const fontLink = document.createElement("link");
 fontLink.href = "https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500&family=DM+Sans:wght@300;400;500;600&display=swap";
 fontLink.rel = "stylesheet";
 document.head.appendChild(fontLink);
-
-// ─── THEME (matches HTML version) ────────────────────────────────────────────
-const C = {
-  blush: "#f7d6e0", blushMid: "#f0a8be", blushDark: "#c2607e",
-  sage: "#d4e9d6", sageMid: "#a8cfab", sageDark: "#5a9460",
-  lavender: "#e4daf7", lavenderMid: "#c2afe8", lavenderDark: "#7c5cbf",
-  peach: "#fde8d0", peachMid: "#f8c799", peachDark: "#c97b35",
-  sky: "#d3eaf9", skyMid: "#9fcbee", skyDark: "#3a7db5",
-  cream: "#fdf8f0", white: "#ffffff",
-  text: "#3a3040", textMuted: "#7a6e80", textLight: "#a89fb0",
-  border: "rgba(180,160,195,0.25)",
-  shadow: "rgba(160,130,180,0.12)",
-};
 
 // ─── MOODS ────────────────────────────────────────────────────────────────────
 const MOODS = [
@@ -76,19 +66,45 @@ const store = {
       if (typeof window.storage !== "undefined") {
         const r = await window.storage.get(key); return r ? JSON.parse(r.value) : null;
       }
-    } catch {}
+    } catch { /* fall through to localStorage */ }
     try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; }
   },
   async set(key, value) {
     try {
       if (typeof window.storage !== "undefined") { await window.storage.set(key, JSON.stringify(value)); return; }
-    } catch {}
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    } catch { /* fall through to localStorage */ }
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable or full */ }
   },
 };
 
 // ─── BACKEND API HELPER ───────────────────────────────────────────────────────
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
+
+// Maps the GoEmotions labels returned by the BERT classifier onto the 5 in-app
+// MOODS. Shared by the text and voice check-in flows so both behave identically.
+const EMOTION_TO_MOOD = {
+  "joy": "Joyful", "excitement": "Joyful", "amusement": "Joyful",
+  "pride": "Joyful", "admiration": "Joyful", "love": "Joyful",
+  "approval": "Joyful", "gratitude": "Joyful", "caring": "Joyful",
+  "optimism": "Joyful", "desire": "Joyful", "relief": "Joyful",
+  "calm": "Calm",
+  "neutral": "Okay", "curiosity": "Okay", "realization": "Okay", "surprise": "Okay",
+  "anxious": "Stressed", "fear": "Stressed", "nervousness": "Stressed",
+  "anger": "Stressed", "annoyance": "Stressed", "disapproval": "Stressed",
+  "disgust": "Stressed", "confusion": "Stressed",
+  "sadness": "Sad", "disappointment": "Sad", "grief": "Sad",
+  "remorse": "Sad", "embarrassment": "Sad",
+};
+
+const moodForEmotion = (label) => EMOTION_TO_MOOD[(label || "").toLowerCase()] || "Okay";
+
+// Normalises the `analysis` block (shared shape for /api/predict and /api/voice-predict)
+const normaliseAnalysis = (analysis) => ({
+  emotion: analysis?.emotion || { label: "neutral", score: 0 },
+  risk_score: analysis?.risk_score ?? 0,
+  final_risk: analysis?.final_risk || "Low",
+  recommendation: analysis?.recommendation || "Take care of yourself today. 💙",
+});
 
 async function analyseWithBackend(text, questionnaireAnswers = {}) {
   const res = await fetch(`${API_BASE}/api/predict`, {
@@ -140,6 +156,54 @@ function SubmitBtn({ children, onClick, disabled, color }) {
     }}>
       {children}
     </button>
+  );
+}
+
+// ─── WELLNESS ANALYSIS CARD ───────────────────────────────────────────────────
+// Shared by the text check-in, the voice check-in and the weekly review so all
+// three render the model's output identically.
+const RISK_COLOR = { High: C.blushDark, Medium: C.peachDark, Low: C.sageDark };
+const RISK_BG = { High: C.blush, Medium: C.peach, Low: C.sage };
+
+function WellnessAnalysisCard({ analysis, title = "Wellness Analysis" }) {
+  if (!analysis) return null;
+  const riskKey = RISK_BG[analysis.final_risk] ? analysis.final_risk : null;
+
+  return (
+    <Card style={{ background: RISK_BG[riskKey] ?? C.cream }}>
+      <p style={{ fontSize: 11, letterSpacing: "0.8px", textTransform: "uppercase", color: C.textLight, margin: "0 0 1rem" }}>
+        {title}
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem", marginBottom: "1rem" }}>
+        <div style={{ textAlign: "center" }}>
+          <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Detected Emotion</p>
+          <p style={{ fontSize: 15, fontWeight: 500, color: C.text, margin: 0, textTransform: "capitalize" }}>
+            {analysis.emotion?.label ?? "—"}
+          </p>
+          <p style={{ fontSize: 11, color: C.textLight, margin: 0 }}>
+            {analysis.emotion?.score ? `${Math.round(analysis.emotion.score * 100)}% confidence` : ""}
+          </p>
+        </div>
+        <div style={{ textAlign: "center" }}>
+          <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Risk Level</p>
+          <p style={{ fontSize: 16, fontWeight: 700, color: RISK_COLOR[riskKey] ?? C.text, margin: 0 }}>
+            {analysis.final_risk}
+          </p>
+        </div>
+        <div style={{ textAlign: "center" }}>
+          <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Stress Score</p>
+          <p style={{ fontSize: 15, fontWeight: 500, color: C.text, margin: 0 }}>
+            {analysis.risk_score} / 2
+          </p>
+        </div>
+      </div>
+      <div style={{ background: C.white, borderRadius: 10, padding: "10px 14px", border: `1px solid ${C.border}` }}>
+        <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Recommendation</p>
+        <p style={{ fontSize: 13, color: C.text, margin: 0, lineHeight: 1.5 }}>
+          {analysis.recommendation || "Take care of yourself today. 💙"}
+        </p>
+      </div>
+    </Card>
   );
 }
 
@@ -238,7 +302,7 @@ function NotificationsBanner({ events }) {
 }
 
 // ─── DASHBOARD PAGE ───────────────────────────────────────────────────────────
-function Dashboard({ journalEntries, events, setActiveTab }) {
+function Dashboard({ journalEntries, events, setActiveTab, onGoCheckin }) {
   const today = new Date();
   const todayStr = today.toISOString().split("T")[0];
   const last7 = journalEntries.filter(e => {
@@ -255,12 +319,6 @@ function Dashboard({ journalEntries, events, setActiveTab }) {
     }
     return s;
   })();
-  const dominant = (() => {
-    const c = {};
-    last7.forEach(e => c[e.mood] = (c[e.mood] || 0) + 1);
-    return Object.entries(c).sort((a, b) => b[1] - a[1])[0];
-  })();
-
   // Mini SVG mood line for dashboard (last 14 days from journal)
   const last14 = (() => {
     const byDate = {};
@@ -324,10 +382,11 @@ function Dashboard({ journalEntries, events, setActiveTab }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {[
               { label: "Daily Check-in", emoji: "✏️", tab: "checkin", color: C.lavender, dark: C.lavenderDark },
+              { label: "Voice Check-in", emoji: "🎙️", tab: "checkin", mode: "voice", color: C.sky, dark: C.skyDark },
               { label: "Write in Journal", emoji: "📖", tab: "journal", color: C.peach, dark: C.peachDark },
               { label: "View Calendar", emoji: "📅", tab: "calendar", color: C.sage, dark: C.sageDark },
             ].map(a => (
-              <button key={a.tab} onClick={() => setActiveTab(a.tab)} style={{
+              <button key={a.label} onClick={() => { setActiveTab(a.tab); onGoCheckin?.(a.mode || "text"); }} style={{
                 display: "flex", alignItems: "center", gap: 12, padding: "10px 14px",
                 borderRadius: 12, border: `1px solid ${C.border}`, background: "white",
                 cursor: "pointer", fontSize: 14, color: C.text, fontFamily: "'DM Sans', sans-serif",
@@ -451,15 +510,23 @@ function MoodDoughnut({ moodCounts, total }) {
 }
 
 // ─── UPDATED DAILY CHECK-IN COMPONENT ─────────────────────────────────────────
-function DailyCheckin({ onCheckin, events = [] }) {
+function DailyCheckin({ onCheckin, events = [], initialMode = "text" }) {
   const [note, setNote] = useState("");
   const [selected, setSelected] = useState(null);
   const [tags, setTags] = useState([]);
   const [done, setDone] = useState(false);
+  const [mode, setMode] = useState(initialMode); // text | voice
 
   const [analysis, setAnalysis] = useState(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState(null);
+  const [transcript, setTranscript] = useState("");
+
+  // Re-open in the requested mode when a Dashboard quick action navigates here.
+  useEffect(() => {
+    setMode(initialMode);
+    setAnalysisError(null);
+  }, [initialMode]);
 
   const toggleTag = t => setTags(ts => ts.includes(t) ? ts.filter(x => x !== t) : [...ts, t]);
 
@@ -488,6 +555,20 @@ function DailyCheckin({ onCheckin, events = [] }) {
     return { daysUntilDeadline, isWeekend, upcomingEventType, upcomingEventTitle };
   };
 
+  /**
+   * Applies a backend result (text or voice) to the shared analysis state.
+   * Keeps the transcript so the journal entry can show what was actually said.
+   */
+  const applyResult = (result) => {
+    setAnalysis(normaliseAnalysis(result?.analysis));
+    setSelected(moodForEmotion(result?.analysis?.emotion?.label));
+    const spoken = result?.input?.transcript;
+    if (spoken) {
+      setTranscript(spoken);
+      setNote(spoken);
+    }
+  };
+
   const handleAnalyzeText = async () => {
     if (!note.trim()) return;
 
@@ -498,7 +579,7 @@ function DailyCheckin({ onCheckin, events = [] }) {
     try {
       const { daysUntilDeadline, isWeekend, upcomingEventType, upcomingEventTitle } = getCalendarContext();
 
-      const res = await fetch(`${import.meta.env.VITE_API_URL ?? ""}/api/predict`, {
+      const res = await fetch(`${API_BASE}/api/predict`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -522,35 +603,58 @@ function DailyCheckin({ onCheckin, events = [] }) {
         throw new Error(errorData.error || `Backend error ${res.status}`);
       }
 
-      const result = await res.json();
-
-      setAnalysis({
-        emotion: result.analysis?.emotion || { label: "neutral", score: 0 },
-        risk_score: result.analysis?.risk_score ?? 0,
-        final_risk: result.analysis?.final_risk || "Low",
-        recommendation: result.analysis?.recommendation || "Take care of yourself today. 💙",
-      });
-
-      const emotionMap = {
-        "joy": "Joyful", "excitement": "Joyful", "amusement": "Joyful",
-        "pride": "Joyful", "admiration": "Joyful", "love": "Joyful",
-        "approval": "Joyful", "gratitude": "Joyful", "caring": "Joyful",
-        "optimism": "Joyful", "desire": "Joyful", "relief": "Joyful",
-        "calm": "Calm",
-        "neutral": "Okay", "curiosity": "Okay", "realization": "Okay", "surprise": "Okay",
-        "anxious": "Stressed", "fear": "Stressed", "nervousness": "Stressed",
-        "anger": "Stressed", "annoyance": "Stressed", "disapproval": "Stressed",
-        "disgust": "Stressed", "confusion": "Stressed",
-        "sadness": "Sad", "disappointment": "Sad", "grief": "Sad",
-        "remorse": "Sad", "embarrassment": "Sad"
-      };
-
-      const detectedLabel = result.analysis?.emotion?.label?.toLowerCase();
-      setSelected(emotionMap[detectedLabel] || "Okay");
-
+      applyResult(await res.json());
     } catch (err) {
       console.error("Analysis error:", err);
       setAnalysisError(err.message || "Could not get an AI prediction. Make sure your Python Flask server is running.");
+    } finally {
+      setAnalysisLoading(false);
+    }
+  };
+
+  /**
+   * Sends the 16 kHz mono WAV produced by VoiceRecorder to /api/voice-predict.
+   * The backend runs Whisper → BERT emotion → risk score → Gemini recommendation
+   * and returns the same `analysis` shape as /api/predict, so the rest of the
+   * check-in flow is completely unchanged.
+   */
+  const handleVoiceCapture = async (wavBlob) => {
+    setAnalysisLoading(true);
+    setAnalysisError(null);
+    setSelected(null);
+
+    try {
+      const { daysUntilDeadline, isWeekend, upcomingEventType, upcomingEventTitle } = getCalendarContext();
+
+      const form = new FormData();
+      form.append("audio", wavBlob, "recording.wav");
+      form.append("questionnaire", JSON.stringify({
+        anxiety_level: 3,
+        self_esteem: 3,
+        sleep_quality: 3,
+        academic_pressure: daysUntilDeadline !== null && daysUntilDeadline <= 3 ? 5 : 3,
+        social_support: 3,
+      }));
+      form.append("days_until_deadline", daysUntilDeadline === null ? "" : String(daysUntilDeadline));
+      form.append("is_weekend", String(Boolean(isWeekend)));
+      form.append("upcoming_event_type", upcomingEventType || "");
+      form.append("upcoming_event_title", upcomingEventTitle || "");
+
+      const res = await fetch(`${API_BASE}/api/voice-predict`, { method: "POST", body: form });
+
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || `Backend error ${res.status}`);
+      }
+
+      const result = await res.json();
+      if (!result?.input?.transcript) {
+        throw new Error("We couldn't hear any words in that recording. Please try again.");
+      }
+      applyResult(result);
+    } catch (err) {
+      console.error("Voice analysis error:", err);
+      setAnalysisError(err.message || "Could not analyse your recording. Make sure your Python Flask server is running.");
     } finally {
       setAnalysisLoading(false);
     }
@@ -576,8 +680,6 @@ function DailyCheckin({ onCheckin, events = [] }) {
 
   if (done) {
     const m = moodMeta(selected);
-    const riskColor = { High: "#c2607e", Medium: "#c97b35", Low: "#5a9460" };
-    const riskBg = { High: "#f7d6e0", Medium: "#fde8d0", Low: "#d4e9d6" };
 
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -603,6 +705,7 @@ function DailyCheckin({ onCheckin, events = [] }) {
                 setTags([]);
                 setAnalysis(null);
                 setAnalysisError(null);
+                setTranscript("");
               }}
               style={{
                 marginTop: 16,
@@ -629,42 +732,7 @@ function DailyCheckin({ onCheckin, events = [] }) {
             <p style={{ fontSize: 13, color: C.blushDark, textAlign: "center", padding: "0.5rem 0" }}>⚠️ {analysisError}</p>
           </Card>
         )}
-        {analysis && !analysisLoading && (
-          <Card style={{ background: riskBg[analysis.final_risk] ?? C.cream }}>
-            <p style={{ fontSize: 11, letterSpacing: "0.8px", textTransform: "uppercase", color: C.textLight, margin: "0 0 1rem" }}>
-              Wellness Analysis
-            </p>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem", marginBottom: "1rem" }}>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Detected Emotion</p>
-                <p style={{ fontSize: 15, fontWeight: 500, color: C.text, margin: 0, textTransform: "capitalize" }}>
-                  {analysis.emotion?.label ?? "—"}
-                </p>
-                <p style={{ fontSize: 11, color: C.textLight, margin: 0 }}>
-                  {analysis.emotion?.score ? `${Math.round(analysis.emotion.score * 100)}% confidence` : ""}
-                </p>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Risk Level</p>
-                <p style={{ fontSize: 16, fontWeight: 700, color: riskColor[analysis.final_risk] ?? C.text, margin: 0 }}>
-                  {analysis.final_risk}
-                </p>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Stress Score</p>
-                <p style={{ fontSize: 15, fontWeight: 500, color: C.text, margin: 0 }}>
-                  {analysis.risk_score} / 2
-                </p>
-              </div>
-            </div>
-            <div style={{ background: C.white, borderRadius: 10, padding: "10px 14px", border: `1px solid ${C.border}` }}>
-              <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Recommendation</p>
-              <p style={{ fontSize: 13, color: C.text, margin: 0, lineHeight: 1.5 }}>
-                {analysis.recommendation || "Take care of yourself today. 💙"}
-              </p>
-            </div>
-          </Card>
-        )}
+        {analysis && !analysisLoading && <WellnessAnalysisCard analysis={analysis} />}
       </div>
     );
   }
@@ -676,38 +744,73 @@ function DailyCheckin({ onCheckin, events = [] }) {
         <p style={{ fontSize: 14, color: C.textMuted, marginTop: 4 }}>Let our AI capture your entry sentiment dynamically</p>
       </div>
       <Card>
-        <p style={{ fontFamily: "'Lora', serif", fontStyle: "italic", fontSize: 18, color: C.text, marginBottom: 8 }}>What's on your mind today?</p>
-        <textarea
-          value={note}
-          onChange={e => setNote(e.target.value)}
-          rows={4}
-          placeholder="Type freely about your day, upcoming pressures, or how you feel... Then click Analyze below."
-          style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, fontSize: 14, fontFamily: "'DM Sans', sans-serif", color: C.text, background: C.cream, resize: "none", outline: "none", marginBottom: "1rem", lineHeight: "1.5" }}
-        />
-
-        <div style={{ marginBottom: "1.5rem" }}>
-          <button
-            onClick={handleAnalyzeText}
-            disabled={analysisLoading || !note.trim()}
-            style={{
-              padding: "10px 24px",
-              borderRadius: 10,
-              border: "none",
-              background: C.lavenderDark,
-              color: C.white,
-              fontSize: 13,
-              fontWeight: 500,
-              cursor: (!note.trim() || analysisLoading) ? "not-allowed" : "pointer",
-              opacity: (!note.trim() || analysisLoading) ? 0.6 : 1,
-              fontFamily: "'DM Sans', sans-serif",
-            }}
-          >
-            {analysisLoading ? "🧠 Processing Text Sentiments..." : "🔍 Run AI Sentiment Prediction"}
-          </button>
+        {/* Write / Speak toggle — same segmented control as the Journal & Weekly Review */}
+        <div style={{ display: "flex", gap: 6, background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 5, width: "fit-content", marginBottom: "1.5rem" }}>
+          {[["text", "✏️ Write"], ["voice", "🎙️ Speak"]].map(([v, label]) => (
+            <button key={v} onClick={() => { setMode(v); setAnalysisError(null); }} style={{
+              padding: "8px 20px", borderRadius: 8, fontSize: 13, cursor: "pointer", border: "none",
+              background: mode === v ? C.lavender : "transparent", color: mode === v ? C.lavenderDark : C.textMuted,
+              fontWeight: mode === v ? 500 : 400, fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s",
+            }}>{label}</button>
+          ))}
         </div>
+
+        {mode === "text" ? (
+          <>
+            <p style={{ fontFamily: "'Lora', serif", fontStyle: "italic", fontSize: 18, color: C.text, marginBottom: 8 }}>What's on your mind today?</p>
+            <textarea
+              value={note}
+              onChange={e => setNote(e.target.value)}
+              rows={4}
+              placeholder="Type freely about your day, upcoming pressures, or how you feel... Then click Analyze below."
+              style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, fontSize: 14, fontFamily: "'DM Sans', sans-serif", color: C.text, background: C.cream, resize: "none", outline: "none", marginBottom: "1rem", lineHeight: "1.5" }}
+            />
+
+            <div style={{ marginBottom: "1.5rem" }}>
+              <button
+                onClick={handleAnalyzeText}
+                disabled={analysisLoading || !note.trim()}
+                style={{
+                  padding: "10px 24px",
+                  borderRadius: 10,
+                  border: "none",
+                  background: C.lavenderDark,
+                  color: C.white,
+                  fontSize: 13,
+                  fontWeight: 500,
+                  cursor: (!note.trim() || analysisLoading) ? "not-allowed" : "pointer",
+                  opacity: (!note.trim() || analysisLoading) ? 0.6 : 1,
+                  fontFamily: "'DM Sans', sans-serif",
+                }}
+              >
+                {analysisLoading ? "🧠 Processing Text Sentiments..." : "🔍 Run AI Sentiment Prediction"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p style={{ fontFamily: "'Lora', serif", fontStyle: "italic", fontSize: 18, color: C.text, marginBottom: 8, textAlign: "center" }}>
+              Tell me how you're feeling
+            </p>
+            <p style={{ fontSize: 13, color: C.textMuted, marginBottom: "1rem", textAlign: "center" }}>
+              Your voice is transcribed locally, then analysed for emotion and stress.
+            </p>
+            <VoiceRecorder onCapture={handleVoiceCapture} disabled={analysisLoading} />
+          </>
+        )}
 
         {analysisError && (
           <p style={{ fontSize: 12, color: C.blushDark, margin: "0 0 1rem", textAlign: "center" }}>⚠️ {analysisError}</p>
+        )}
+
+        {/* Transcript of what the student said — only present for voice check-ins */}
+        {transcript && (
+          <div style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 12, padding: "10px 14px", marginBottom: "1rem" }}>
+            <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>🎧 What we heard</p>
+            <p style={{ fontSize: 13, color: C.text, margin: 0, lineHeight: 1.5, fontStyle: "italic" }}>
+              “{transcript}”
+            </p>
+          </div>
         )}
 
         {analysis && (
@@ -972,8 +1075,6 @@ function WeeklyReview() {
   };
 
   if (done) {
-    const riskColor = { High: C.blushDark, Medium: C.peachDark, Low: C.sageDark };
-    const riskBg    = { High: C.blush,     Medium: C.peach,     Low: C.sage     };
     return (
       <div>
         <div style={{ marginBottom: "2rem" }}>
@@ -997,30 +1098,7 @@ function WeeklyReview() {
               <p style={{ fontSize: 13, color: C.blushDark, textAlign: "center", padding: "0.5rem 0" }}>⚠️ {analysisError}</p>
             </Card>
           )}
-          {analysis && !analysisLoading && (
-            <Card style={{ background: riskBg[analysis.final_risk] ?? C.cream }}>
-              <p style={{ fontSize: 11, letterSpacing: "0.8px", textTransform: "uppercase", color: C.textLight, margin: "0 0 1rem" }}>Wellness Analysis</p>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem", marginBottom: "1rem" }}>
-                <div style={{ textAlign: "center" }}>
-                  <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Detected Emotion</p>
-                  <p style={{ fontSize: 15, fontWeight: 500, color: C.text, margin: 0, textTransform: "capitalize" }}>{analysis.emotion?.label ?? "—"}</p>
-                  <p style={{ fontSize: 11, color: C.textLight, margin: 0 }}>{analysis.emotion?.score ? `${Math.round(analysis.emotion.score * 100)}% confidence` : ""}</p>
-                </div>
-                <div style={{ textAlign: "center" }}>
-                  <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Risk Level</p>
-                  <p style={{ fontSize: 16, fontWeight: 700, color: riskColor[analysis.final_risk] ?? C.text, margin: 0 }}>{analysis.final_risk}</p>
-                </div>
-                <div style={{ textAlign: "center" }}>
-                  <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Stress Score</p>
-                  <p style={{ fontSize: 15, fontWeight: 500, color: C.text, margin: 0 }}>{analysis.risk_score} / 2</p>
-                </div>
-              </div>
-              <div style={{ background: C.white, borderRadius: 10, padding: "10px 14px", border: `1px solid ${C.border}` }}>
-                <p style={{ fontSize: 11, color: C.textMuted, margin: "0 0 4px" }}>Recommendation</p>
-                <p style={{ fontSize: 13, color: C.text, margin: 0, lineHeight: 1.5 }}>{analysis.recommendation}</p>
-              </div>
-            </Card>
-          )}
+          {analysis && !analysisLoading && <WellnessAnalysisCard analysis={analysis} />}
         </div>
       </div>
     );
@@ -1369,7 +1447,12 @@ export default function App() {
   const [journalEntries, setJournal] = useState([]);
   const [events, setEvents] = useState([]);
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [authed, setAuthed] = useState(() => {
+    try { return localStorage.getItem("mb_authed") === "1"; } catch { return false; }
+  });
   const [loaded, setLoaded] = useState(false);
+  // Lets a Dashboard quick action deep-link into the check-in's Speak tab.
+  const [checkinMode, setCheckinMode] = useState("text");
 
   useEffect(() => {
     (async () => {
@@ -1390,6 +1473,19 @@ export default function App() {
   const handleCheckin = entry => setJournal(j => [...j, entry]);
   const handleJournal = entry => setJournal(j => [...j, entry]);
   const handleDelete = id => setJournal(j => j.filter(e => e.id !== id));
+
+  const handleSignIn = () => {
+    try { localStorage.setItem("mb_authed", "1"); } catch (e) { void e; }
+    setAuthed(true);
+  };
+  const handleGuest = () => {
+    try { localStorage.setItem("mb_authed", "1"); localStorage.setItem("mb_guest", "1"); } catch (e) { void e; }
+    setAuthed(true);
+  };
+
+  if (!authed) {
+    return <SignIn onSignIn={handleSignIn} onGuest={handleGuest} />;
+  }
 
   if (!loaded) return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", background: C.cream, fontFamily: "'DM Sans', sans-serif" }}>
@@ -1417,10 +1513,10 @@ export default function App() {
           <NotificationsBanner events={events} />
 
           {activeTab === "dashboard" && (
-            <Dashboard journalEntries={journalEntries} events={events} setActiveTab={setActiveTab} />
+            <Dashboard journalEntries={journalEntries} events={events} setActiveTab={setActiveTab} onGoCheckin={setCheckinMode} />
           )}
           {activeTab === "checkin" && (
-            <DailyCheckin onCheckin={handleCheckin} events={events} />
+            <DailyCheckin onCheckin={handleCheckin} events={events} initialMode={checkinMode} />
           )}
           {activeTab === "journal" && (
             <Journal journalEntries={journalEntries} onAddEntry={handleJournal} onDeleteEntry={handleDelete} />

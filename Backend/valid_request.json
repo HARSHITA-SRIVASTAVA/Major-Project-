@@ -1,0 +1,12 @@
+{
+  "text": "I feel so stressed about my exam tomorrow",
+  "questionnaire": {
+    "anxiety_level": 14,
+    "self_esteem": 20,
+    "sleep_quality": 2,
+    "academic_pressure": 3,
+    "social_support": 2
+  },
+  "days_until_deadline": 1,
+  "is_weekend": false
+}

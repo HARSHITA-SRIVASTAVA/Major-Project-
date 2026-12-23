@@ -470,6 +470,19 @@ def voice_predict():
                 except Exception:
                     pass
 
+            # The browser sends calendar context alongside the audio as form
+            # fields, so the Gemini prompt matches the text check-in exactly.
+            if "days_until_deadline" in request.form:
+                raw_dl = request.form["days_until_deadline"]
+                if raw_dl not in ("", None):
+                    try:
+                        days_until_deadline = int(raw_dl)
+                    except (TypeError, ValueError):
+                        days_until_deadline = None
+
+            if "is_weekend" in request.form:
+                is_weekend = str(request.form["is_weekend"]).lower() in ("true", "1", "yes")
+
         # ── Case B: base64 in JSON ───────────────────────────
         elif "audio_b64" in data:
             import base64
@@ -491,7 +504,11 @@ def voice_predict():
 
         if not transcript:
             return jsonify({
-                "error": "Could not transcribe audio. Please try again."
+                "error": (
+                    "We could not detect any speech in that recording. "
+                    "Please check that your microphone is unmuted and set as the "
+                    "input device, then try again."
+                )
             }), 400
 
         # ── Step 2: Emotion detection (reuse BERT) ───────────

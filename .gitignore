@@ -32,3 +32,8 @@ frontend/dist/
 frontend/build/
 frontend/.vite/
 frontend/.cache/
+
+# Local runtime logs (dev server + flask output)
+*.log
+*.err
+server.pid

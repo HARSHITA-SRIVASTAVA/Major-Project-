@@ -1,0 +1,13 @@
+{
+  "analysis": {
+    "emotion": {
+      "label": "anger",
+      "score": 0.907
+    },
+    "final_risk": "High",
+    "recommendation": "It is completely understandable to feel overwhelmed and stressed about your exam tomorrow, especially when academic pressure builds up right beforehand. Before doing anything else, give yourself permission to step away from your study materials for just fifteen minutes to take a few deep breaths, hydrate, and clear your head. Giving your nervous system a brief pause right now will do much more for your focus than pushing through exhaustion. Trust your preparation and know that you are capable of handling tomorrow.",
+    "risk_score": 2
+  },
+  "input": "I feel so stressed about my exam tomorrow",
+  "status": "success"
+}

@@ -59,52 +59,148 @@ backend/
 └── venv/ (ignored)
 ```
 
----
+# 🚀 Running the Project
 
-## ⚙️ Setup Instructions
+MindBloom has a Flask backend and a React (Vite) frontend. **They must run in two separate terminals.**
 
-### 1. Clone Repository
+### One-time setup
 
-```
-git clone https://github.com/HARSHITA-SRIVASTAVA/Major-Project-
-cd Major-Project-/Backend
-```
+**Terminal 1 — Backend** (only needed the first time):
 
-### 2. Create Virtual Environment
-
-```
+```bash
+cd Backend
 python -m venv venv
-```
 
-### 3. Activate Virtual Environment
-
-**Windows:**
-
-```
+# Windows
 .\venv\Scripts\activate
-```
+# macOS / Linux
+source venv/bin/activate
 
-### 4. Install Dependencies
-
-```
 pip install -r requirements.txt
+pip install -r req.txt          # voice: whisper, transformers, torch, sounddevice, scipy
+```
+
+> `req.txt` contains the **voice** dependencies your teammate added. It is a
+> separate file from `requirements.txt`, so **both** must be installed.
+
+**Copy the environment file and add your Gemini key:**
+
+```bash
+copy .env.example .env
+```
+
+Then open `.env` and paste your key from https://aistudio.google.com/apikey :
+
+```
+GEMINI_API_KEY=your_key_here
+```
+
+> Without a key the app still runs — it just falls back to built-in
+> CASTLE-aligned recommendations instead of AI-written ones.
+
+**Terminal 2 — Frontend** (only needed the first time):
+
+```bash
+cd frontend
+npm install
 ```
 
 ---
 
-## ▶️ Running the Backend
+### Every time you run the project
 
-```
+You need **two terminals open at the same time**.
+
+**Terminal 1 — start the backend:**
+
+```bash
+cd Backend
+.\venv\Scripts\activate
 python app.py
 ```
 
-Server will start at:
+Wait for this line (first run downloads ~280 MB of AI models, so it is slow):
 
 ```
-http://127.0.0.1:5000
+ * Running on http://127.0.0.1:5000
+```
+
+**Terminal 2 — start the frontend:**
+
+```bash
+cd frontend
+npm run dev
+```
+
+Then open **http://localhost:5173** in your browser.
+
+---
+
+## 🎤 Using the Voice Check-in
+
+1. Go to **Daily Check-in** in the sidebar (or click **Voice Check-in** on the Dashboard)
+2. Switch to the **🎙️ Speak** tab
+3. Click the microphone and speak (maximum 60 seconds)
+4. Click again to stop, or wait for the ring to fill
+5. Whisper transcribes your speech, BERT detects emotion, and Gemini writes a
+   personalised recommendation
+6. Confirm the mood and press **Save to Journal**
+
+**Notes**
+- The browser will ask for microphone permission — choose **Allow**
+- The mic only works on `localhost` or **HTTPS** (not plain `http://` on a LAN IP)
+- Your audio is converted to 16 kHz mono WAV in the browser and is never stored —
+  it is processed and discarded
+
+---
+
+## 🔌 Verifying the API manually (optional)
+
+With the backend running, test the text endpoint:
+
+```bash
+curl -X POST http://127.0.0.1:5000/api/predict ^
+  -H "Content-Type: application/json" ^
+  -d "{\"text\":\"I feel stressed about my exam\",\"questionnaire\":{\"anxiety_level\":4,\"self_esteem\":2,\"sleep_quality\":2,\"academic_pressure\":5,\"social_support\":3}}"
+```
+
+Or record from the mic with your teammate's script:
+
+```bash
+python test_voice_mic.py
 ```
 
 ---
+
+## 🛑 Stopping the servers
+
+Press `Ctrl + C` in both terminals. If something is stuck on a port:
+
+```powershell
+netstat -ano | findstr :5000
+taskkill /PID <pid> /F
+```
+
+---
+
+## ⚠️ Common issues
+
+| Problem | Fix |
+|---|---|
+| `No module named 'whisper'` | Run `pip install -r req.txt` in the activated venv |
+| `No module named 'soundfile'` | `pip install soundfile` |
+| "Could not reach the backend" in the UI | The Flask server is not running — start Terminal 1 |
+| `WARNING: GEMINI_API_KEY not set` | Expected without a key; add one to `.env` to enable AI text |
+| "We could not detect any speech in that recording" | The mic sent silence. Check it is unmuted and set as the default input device, then use the **MIC** level bar in the recorder to confirm it moves while you speak. |
+| Transcript shows odd numbers like `1.5% 2.5%` | Old backend. Whisper invents text for silence. Update `services/voice_transcriber.py` (silence guard) and restart Flask. |
+| Mic level bar stays empty while speaking | The browser is using the wrong input device. Click the 🔒/🎤 icon in the address bar → Site settings → Microphone → **Allow**, and pick the right device in Windows Sound settings. |
+| Transcripts feel inaccurate | Whisper model is set in `services/voice_transcriber.py` as `WHISPER_MODEL`. Use `"small"` (accurate) or `"medium"` (best, slower). |
+| Microphone blocked / greyed out | Allow microphone for `localhost:5173` in the browser's site settings |
+| Port 5000 already in use | Close the other Flask instance, or stop the process using the port |
+| First run feels frozen | It is downloading Whisper + BERT models (`base` ~140 MB, `small` ~460 MB). This is one-time only |
+
+---
+
 
 ## 🔗 API Endpoint
 
